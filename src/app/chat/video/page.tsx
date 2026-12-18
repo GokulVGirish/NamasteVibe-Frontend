@@ -306,7 +306,7 @@ const VideoChat = ({ socket }: Props) => {
   };
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNewMessage(e.target.value);
-    socket?.emit("typing", receiverId);
+    socket?.emit("typing", receiverId.current);
   };
 
   return (
