@@ -146,7 +146,7 @@ const VideoChat = ({ socket }: Props) => {
     setLoading(true);
 
     receiverId.current = null;
-    if (socket?.active) socket?.emit("find_match");
+    if (socket?.active) socket.emit("find_match", { mode: "video" });
   };
 
   useEffect(() => {
@@ -222,7 +222,7 @@ const VideoChat = ({ socket }: Props) => {
       peerConnection.current.close();
       peerConnection.current = null;
     }
-    socket?.emit("find_match", { receiverId: receiverId.current });
+    socket?.emit("find_match", { mode: "video", receiverId: receiverId.current });
     receiverId.current = null;
   };
 
@@ -260,10 +260,9 @@ const VideoChat = ({ socket }: Props) => {
         });
         const sender = peerConnection.current
           .getSenders()
-          .find((s) => s.track!.kind === "video");
-        if (sender) {
-          const params = sender.getParameters();
-          if (!params.encodings) params.encodings = [{}];
+          .find((s) => s.track?.kind === "video");
+        const params = sender?.getParameters() as RTCRtpSendParameters | undefined;
+        if (sender && params?.encodings?.length) {
           params.encodings[0].maxBitrate = 2500000;
           sender
             .setParameters(params)
