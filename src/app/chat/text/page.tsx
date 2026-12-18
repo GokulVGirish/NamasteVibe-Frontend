@@ -22,12 +22,12 @@ const TextChat = ({ socket }: Props) => {
   
   const startSearch =useCallback( () => {
     if (receiverId.current) receiverId.current = null;
-    socket?.emit("find_match");
+    socket?.emit("find_match", { mode: "text" });
   },[socket])
   const handleNext =useCallback( () => {
     setMessages([]);
     setNewMessage("");
-    socket?.emit("find_match", { receiverId: receiverId.current });
+    socket?.emit("find_match", { mode: "text", receiverId: receiverId.current });
     setIsLoading(true);
     if (receiverId.current) receiverId.current = null;
   },[socket])
