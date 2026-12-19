@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FaPaperPlane } from "react-icons/fa";
 import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
-import  {Toaster ,toast} from "sonner"
+import { Toaster } from "sonner";
+import { useChat } from "@/socket/useChat";
 
 interface Props {
   socket: Socket | null;
@@ -12,6 +13,7 @@ interface Props {
 const TextChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const chat = useChat(socket, receiverId);
   const [isLoading, setIsLoading] = useState(true);
   const [newMessage, setNewMessage] = useState("");
   const [messages, setMessages] = useState<
@@ -25,6 +27,8 @@ const TextChat = ({ socket }: Props) => {
     socket?.emit("find_match", { mode: "text" });
   },[socket])
   const handleNext =useCallback( () => {
+    if (timeout.current) clearTimeout(timeout.current);
+    setIsTyping(false);
     setMessages([]);
     setNewMessage("");
     socket?.emit("find_match", { mode: "text", receiverId: receiverId.current });
@@ -53,13 +57,13 @@ const TextChat = ({ socket }: Props) => {
       ]);
     });
 
-    socket?.on("typing", () => {
-      console.log("typing is happening");
+    const handlePartnerTyping = () => {
       setIsTyping(true);
       if (timeout.current) clearTimeout(timeout.current);
 
       timeout.current = setTimeout(() => setIsTyping(false), 1000);
-    });
+    };
+    socket?.on("typing", handlePartnerTyping);
 
     socket?.on("handle-next", () => {
       receiverId.current = null;
@@ -69,6 +73,7 @@ const TextChat = ({ socket }: Props) => {
       socket?.off("user_id");
       socket?.off("match_found");
       socket?.off("message");
+      socket?.off("typing", handlePartnerTyping);
       socket?.off("handle-next");
       socket?.emit("assist-partner", receiverId.current);
       if (timeout.current) clearTimeout(timeout.current);
@@ -76,18 +81,15 @@ const TextChat = ({ socket }: Props) => {
   }, [socket,startSearch,handleNext]);
 
   const sendMessage = () => {
-    if(!newMessage) return toast.error("Enter a Message")
-    socket?.emit("message", { message: newMessage, to: receiverId.current });
-    setMessages((prevState) => [
-      ...prevState,
-      { role: "me", message: newMessage },
-    ]);
-    setNewMessage("");
+    chat.send(newMessage, () => {
+      setMessages((prev) => [...prev, { role: "me", message: newMessage }]);
+      setNewMessage((draft) => draft === newMessage ? "" : draft);
+    });
   };
 
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNewMessage(e.target.value);
-    socket?.emit("typing", receiverId.current);
+    chat.typing();
   };
 
   return (
@@ -136,6 +138,7 @@ const TextChat = ({ socket }: Props) => {
           disabled={isLoading}
             type="text"
             value={newMessage}
+            maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
             className="flex-1 border border-gray-600 rounded-lg p-3 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"

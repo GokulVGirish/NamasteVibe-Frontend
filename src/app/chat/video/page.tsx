@@ -4,7 +4,8 @@ import { FaArrowRight, FaPaperPlane } from "react-icons/fa";
 import WithSocket from "@/socket/socket";
 import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
-import { toast, Toaster } from "sonner";
+import { Toaster } from "sonner";
+import { useChat } from "@/socket/useChat";
 interface Props {
   socket: Socket | null;
 }
@@ -61,6 +62,7 @@ const VideoChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -203,6 +205,8 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    setIsTyping(false);
     setMessages([]);
     setNewMessage("");
 
@@ -227,12 +231,10 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const sendMessage = () => {
-    if (!newMessage) return toast.error("Enter a Message");
-    if (socket && newMessage) {
-      socket.emit("message", { message: newMessage, to: receiverId.current });
+    chat.send(newMessage, () => {
       setMessages((prev) => [...prev, { role: "me", message: newMessage }]);
-      setNewMessage("");
-    }
+      setNewMessage((draft) => draft === newMessage ? "" : draft);
+    });
   };
 
   const startRtcConnection = async (toId: string, isMaster: boolean) => {
@@ -306,7 +308,7 @@ const VideoChat = ({ socket }: Props) => {
   };
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNewMessage(e.target.value);
-    socket?.emit("typing", receiverId);
+    chat.typing();
   };
 
   return (
@@ -387,6 +389,7 @@ const VideoChat = ({ socket }: Props) => {
             disabled={loading}
             type="text"
             value={newMessage}
+            maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
             className="flex-1 border border-gray-600 rounded-lg p-2 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
