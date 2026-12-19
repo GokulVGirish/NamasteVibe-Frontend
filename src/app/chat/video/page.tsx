@@ -4,7 +4,8 @@ import { FaArrowRight, FaPaperPlane } from "react-icons/fa";
 import WithSocket from "@/socket/socket";
 import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
-import { toast, Toaster } from "sonner";
+import { Toaster } from "sonner";
+import { useChat } from "@/socket/useChat";
 interface Props {
   socket: Socket | null;
 }
@@ -61,6 +62,7 @@ const VideoChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -229,12 +231,10 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const sendMessage = () => {
-    if (!newMessage.trim()) return toast.error("Enter a message");
-    if (socket && newMessage) {
-      socket.emit("message", { message: newMessage, to: receiverId.current });
+    chat.send(newMessage, () => {
       setMessages((prev) => [...prev, { role: "me", message: newMessage }]);
-      setNewMessage("");
-    }
+      setNewMessage((draft) => draft === newMessage ? "" : draft);
+    });
   };
 
   const startRtcConnection = async (toId: string, isMaster: boolean) => {
@@ -308,7 +308,7 @@ const VideoChat = ({ socket }: Props) => {
   };
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNewMessage(e.target.value);
-    socket?.emit("typing", receiverId.current);
+    chat.typing();
   };
 
   return (

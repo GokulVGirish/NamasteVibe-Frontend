@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FaPaperPlane } from "react-icons/fa";
 import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
-import  {Toaster ,toast} from "sonner"
+import { Toaster } from "sonner";
+import { useChat } from "@/socket/useChat";
 
 interface Props {
   socket: Socket | null;
@@ -12,6 +13,7 @@ interface Props {
 const TextChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const chat = useChat(socket, receiverId);
   const [isLoading, setIsLoading] = useState(true);
   const [newMessage, setNewMessage] = useState("");
   const [messages, setMessages] = useState<
@@ -79,18 +81,15 @@ const TextChat = ({ socket }: Props) => {
   }, [socket,startSearch,handleNext]);
 
   const sendMessage = () => {
-    if (!newMessage.trim()) return toast.error("Enter a message");
-    socket?.emit("message", { message: newMessage, to: receiverId.current });
-    setMessages((prevState) => [
-      ...prevState,
-      { role: "me", message: newMessage },
-    ]);
-    setNewMessage("");
+    chat.send(newMessage, () => {
+      setMessages((prev) => [...prev, { role: "me", message: newMessage }]);
+      setNewMessage((draft) => draft === newMessage ? "" : draft);
+    });
   };
 
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNewMessage(e.target.value);
-    socket?.emit("typing", receiverId.current);
+    chat.typing();
   };
 
   return (
