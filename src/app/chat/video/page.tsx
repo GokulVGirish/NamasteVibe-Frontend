@@ -203,6 +203,8 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    setIsTyping(false);
     setMessages([]);
     setNewMessage("");
 
@@ -227,7 +229,7 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const sendMessage = () => {
-    if (!newMessage) return toast.error("Enter a Message");
+    if (!newMessage.trim()) return toast.error("Enter a message");
     if (socket && newMessage) {
       socket.emit("message", { message: newMessage, to: receiverId.current });
       setMessages((prev) => [...prev, { role: "me", message: newMessage }]);
@@ -387,6 +389,7 @@ const VideoChat = ({ socket }: Props) => {
             disabled={loading}
             type="text"
             value={newMessage}
+            maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
             className="flex-1 border border-gray-600 rounded-lg p-2 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"

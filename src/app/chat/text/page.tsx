@@ -25,6 +25,8 @@ const TextChat = ({ socket }: Props) => {
     socket?.emit("find_match", { mode: "text" });
   },[socket])
   const handleNext =useCallback( () => {
+    if (timeout.current) clearTimeout(timeout.current);
+    setIsTyping(false);
     setMessages([]);
     setNewMessage("");
     socket?.emit("find_match", { mode: "text", receiverId: receiverId.current });
@@ -53,13 +55,13 @@ const TextChat = ({ socket }: Props) => {
       ]);
     });
 
-    socket?.on("typing", () => {
-      console.log("typing is happening");
+    const handlePartnerTyping = () => {
       setIsTyping(true);
       if (timeout.current) clearTimeout(timeout.current);
 
       timeout.current = setTimeout(() => setIsTyping(false), 1000);
-    });
+    };
+    socket?.on("typing", handlePartnerTyping);
 
     socket?.on("handle-next", () => {
       receiverId.current = null;
@@ -69,6 +71,7 @@ const TextChat = ({ socket }: Props) => {
       socket?.off("user_id");
       socket?.off("match_found");
       socket?.off("message");
+      socket?.off("typing", handlePartnerTyping);
       socket?.off("handle-next");
       socket?.emit("assist-partner", receiverId.current);
       if (timeout.current) clearTimeout(timeout.current);
@@ -76,7 +79,7 @@ const TextChat = ({ socket }: Props) => {
   }, [socket,startSearch,handleNext]);
 
   const sendMessage = () => {
-    if(!newMessage) return toast.error("Enter a Message")
+    if (!newMessage.trim()) return toast.error("Enter a message");
     socket?.emit("message", { message: newMessage, to: receiverId.current });
     setMessages((prevState) => [
       ...prevState,
@@ -136,6 +139,7 @@ const TextChat = ({ socket }: Props) => {
           disabled={isLoading}
             type="text"
             value={newMessage}
+            maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
             className="flex-1 border border-gray-600 rounded-lg p-3 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
