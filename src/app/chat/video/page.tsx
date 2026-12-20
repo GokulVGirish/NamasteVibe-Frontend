@@ -63,6 +63,12 @@ const VideoChat = ({ socket }: Props) => {
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
   const mediaRequest = useRef(0);
+  const pendingIce = useRef<RTCIceCandidateInit[]>([]);
+  const pendingOffer = useRef<RTCSessionDescriptionInit | null>(null);
+  const resetSignals = () => {
+    pendingIce.current = [];
+    pendingOffer.current = null;
+  };
   const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
   const [videoStatus, setVideoStatus] = useState<"ready" | "reconnecting" | "lost">("ready");
@@ -103,43 +109,58 @@ const VideoChat = ({ socket }: Props) => {
     receiverId.current = null;
     handleNext();
   };
+  const addCandidate = async (peer: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+    try {
+      await peer.addIceCandidate(candidate);
+    } catch (error) {
+      console.warn("Could not apply ICE candidate", error);
+    }
+  };
+  const applyDescription = async (peer: RTCPeerConnection, description: RTCSessionDescriptionInit) => {
+    const queue = pendingIce.current;
+    await peer.setRemoteDescription(description);
+    if (pendingIce.current !== queue || peerConnection.current !== peer) return;
+    await Promise.all(queue.splice(0).map((candidate) => addCandidate(peer, candidate)));
+  };
   const handleOffer = async (e: {
     offer: RTCSessionDescriptionInit;
     from: string;
   }) => {
-    console.log("offer vannu");
-
+    if (e.from !== receiverId.current) return;
+    const peer = peerConnection.current;
+    if (!peer) {
+      pendingOffer.current = e.offer;
+      return;
+    }
+    const request = mediaRequest.current;
     try {
-      const offer = new RTCSessionDescription(e.offer);
-      await peerConnection.current?.setRemoteDescription(offer);
-      const answer = await peerConnection.current?.createAnswer();
-      await peerConnection.current?.setLocalDescription(answer);
+      await applyDescription(peer, e.offer);
+      if (request !== mediaRequest.current) return;
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      if (request !== mediaRequest.current || receiverId.current !== e.from) return;
       socket?.emit("answer", { from: userId.current, to: e.from, answer });
     } catch (error) {
       console.log("offer listener error", error);
     }
   };
   const handleAnswer = async (e: { answer: RTCSessionDescriptionInit }) => {
-    console.log("answer vannu");
+    const peer = peerConnection.current;
+    if (!peer) return;
     try {
-      const answer = new RTCSessionDescription(e.answer);
-      await peerConnection.current?.setRemoteDescription(answer);
+      await applyDescription(peer, e.answer);
     } catch (error) {
       console.log("answer listener error", error);
     }
   };
-  const handleCandidate = async ({
-    candidate,
-  }: {
-    candidate: RTCIceCandidateInit;
-  }) => {
-    try {
-      await peerConnection.current?.addIceCandidate(
-        new RTCIceCandidate(candidate)
-      );
-    } catch (error) {
-      console.log("candidate listener error", error);
+  const handleCandidate = ({ candidate, from }: { candidate: RTCIceCandidateInit; from: string }) => {
+    if (from !== receiverId.current) return;
+    const peer = peerConnection.current;
+    if (!peer?.remoteDescription) {
+      if (pendingIce.current.length < 128) pendingIce.current.push(candidate);
+      return;
     }
+    void addCandidate(peer, candidate);
   };
   const handleMessages = (message: string) => {
     console.log("message", message);
@@ -153,6 +174,9 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startSearch = () => {
+    resetSignals();
+    peerConnection.current?.close();
+    peerConnection.current = null;
     setVideoStatus("ready");
     setLoading(true);
 
@@ -175,6 +199,7 @@ const VideoChat = ({ socket }: Props) => {
     // Clean up socket events on component unmount
     return () => {
       mediaRequest.current++;
+      resetSignals();
       peerConnection.current?.close();
       socket?.emit("assist-partner",receiverId.current)
       socket?.off("user_id", setUserId);
@@ -215,6 +240,7 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    resetSignals();
     setVideoStatus("ready");
     mediaRequest.current++;
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -315,6 +341,11 @@ const VideoChat = ({ socket }: Props) => {
           setVideoStatus("ready");
         }
       });
+      if (!isMaster && pendingOffer.current) {
+        const offer = pendingOffer.current;
+        pendingOffer.current = null;
+        await handleOffer({ offer, from: toId });
+      }
       if (isMaster) {
         const peer = peerConnection.current;
         const isCurrent = () =>
