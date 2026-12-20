@@ -295,20 +295,29 @@ const VideoChat = ({ socket }: Props) => {
           });
         }
       };
-      // peerConnection.current.oniceconnectionstatechange = () => {
-      //   console.log("ice state", peerConnection.current?.iceConnectionState);
-      //   if (peerConnection.current?.iceConnectionState === "disconnected") {
-      //     if (remoteVideoRef.current) {
-      //       remoteVideoRef.current.srcObject = null;
-      //     }
-      //     handleNext();
-      //   }
-      // };
       if (isMaster) {
-        const offer = await peerConnection.current.createOffer();
-        await peerConnection.current.setLocalDescription(offer);
+        const peer = peerConnection.current;
+        const isCurrent = () =>
+          peerConnection.current === peer && mediaRequest.current === request &&
+          receiverId.current === toId && socket?.connected;
+        const sendOffer = async (iceRestart: boolean) => {
+          const offer = await peer.createOffer({ iceRestart });
+          if (!isCurrent()) return;
+          await peer.setLocalDescription(offer);
+          if (isCurrent()) socket?.emit("offer", { from: userId.current, to: toId, offer });
+        };
 
-        socket?.emit("offer", { from: userId.current, to: toId, offer });
+        // Only the original caller retries, so both peers cannot offer at once.
+        let retried = false;
+        peer.oniceconnectionstatechange = () => {
+          if (peer.iceConnectionState !== "failed" || retried || !isCurrent()) return;
+          if (peer.signalingState !== "stable") return;
+          retried = true;
+          void sendOffer(true).catch((error) => {
+            if (isCurrent()) console.error("ICE restart failed", error);
+          });
+        };
+        await sendOffer(false);
       }
     } catch (error) {
       console.log(error);
