@@ -65,6 +65,12 @@ const VideoChat = ({ socket }: Props) => {
   const mediaRequest = useRef(0);
   const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
+  const [videoStatus, setVideoStatus] = useState<"ready" | "reconnecting" | "lost">("ready");
+  useEffect(() => {
+    if (videoStatus !== "reconnecting") return;
+    const timer = window.setTimeout(() => setVideoStatus("lost"), 15000);
+    return () => window.clearTimeout(timer);
+  }, [videoStatus]);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -89,6 +95,7 @@ const VideoChat = ({ socket }: Props) => {
   }) => {
     console.log("match found");
     receiverId.current = userId;
+    setVideoStatus("ready");
     setLoading(false);
     startRtcConnection(userId, isMaster);
   };
@@ -146,6 +153,7 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startSearch = () => {
+    setVideoStatus("ready");
     setLoading(true);
 
     receiverId.current = null;
@@ -207,6 +215,7 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    setVideoStatus("ready");
     mediaRequest.current++;
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setIsTyping(false);
@@ -295,6 +304,17 @@ const VideoChat = ({ socket }: Props) => {
           });
         }
       };
+      // Both participants see connection changes. Only the caller restarts ICE.
+      const connection = peerConnection.current;
+      connection.addEventListener("iceconnectionstatechange", () => {
+        if (mediaRequest.current !== request || peerConnection.current !== connection) return;
+        const state = connection.iceConnectionState;
+        if (state === "disconnected" || state === "failed") {
+          setVideoStatus((current) => current === "lost" ? current : "reconnecting");
+        } else if (state === "connected" || state === "completed") {
+          setVideoStatus("ready");
+        }
+      });
       if (isMaster) {
         const peer = peerConnection.current;
         const isCurrent = () =>
@@ -347,6 +367,15 @@ const VideoChat = ({ socket }: Props) => {
             playsInline
             ref={remoteVideoRef}
           ></video>
+          {!loading && videoStatus !== "ready" && (
+            <div role="status" className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center px-4">
+              <span className="rounded-xl bg-black/80 px-4 py-2 text-center text-sm text-white">
+                {videoStatus === "reconnecting"
+                  ? "Reconnecting video…"
+                  : "Video connection lost. Wait or choose Next."}
+              </span>
+            </div>
+          )}
 
           {/* Next Button */}
           {!loading && (
