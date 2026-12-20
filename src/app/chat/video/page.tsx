@@ -62,6 +62,7 @@ const VideoChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const mediaRequest = useRef(0);
   const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
@@ -165,6 +166,7 @@ const VideoChat = ({ socket }: Props) => {
 
     // Clean up socket events on component unmount
     return () => {
+      mediaRequest.current++;
       peerConnection.current?.close();
       socket?.emit("assist-partner",receiverId.current)
       socket?.off("user_id", setUserId);
@@ -205,6 +207,7 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    mediaRequest.current++;
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setIsTyping(false);
     setMessages([]);
@@ -239,9 +242,8 @@ const VideoChat = ({ socket }: Props) => {
 
   const startRtcConnection = async (toId: string, isMaster: boolean) => {
     try {
-      console.log("heyy bro");
-
-      localStreamRef.current = await navigator.mediaDevices.getUserMedia({
+      const request = ++mediaRequest.current;
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 1280 },
           height: { ideal: 720 },
@@ -249,6 +251,12 @@ const VideoChat = ({ socket }: Props) => {
         },
         audio: true,
       });
+      // Permission can arrive after Next or after leaving the page.
+      if (request !== mediaRequest.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      localStreamRef.current = stream;
 
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
