@@ -223,7 +223,7 @@ const VideoChat = ({ socket }: Props) => {
   };
   
 
-  const handleNext = () => {
+  const handleNext = (block = false) => {
     setMediaError(null);
     resetSignals();
     setVideoStatus("ready");
@@ -249,7 +249,7 @@ const VideoChat = ({ socket }: Props) => {
       peerConnection.current.close();
       peerConnection.current = null;
     }
-    socket?.emit("find_match", { mode: "video", receiverId: receiverId.current });
+    chat.next("video", block);
     receiverId.current = null;
   };
 
@@ -419,8 +419,14 @@ const VideoChat = ({ socket }: Props) => {
 
           {/* Next Button */}
           {!loading && (
+            <button onClick={() => handleNext(true)}
+              className="absolute bottom-4 right-20 z-20 rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
+              Block for this session
+            </button>
+          )}
+          {!loading && (
             <button
-              onClick={handleNext} // Replace with your navigation logic
+              onClick={() => handleNext()}
               className="absolute bottom-4 right-4 bg-blue-600 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-lg hover:bg-blue-700 transition-transform transform hover:scale-105"
             >
               <FaArrowRight size={18} />
