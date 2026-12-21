@@ -6,6 +6,23 @@ import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
 import { Toaster } from "sonner";
 import { useChat } from "@/socket/useChat";
+function mediaErrorMessage(error: unknown) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return "Open this page over HTTPS in a browser that supports video calls.";
+  }
+  switch (error instanceof Error ? error.name : "") {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Allow camera and microphone access in your browser and device settings.";
+    case "NotFoundError":
+      return "Connect a camera and microphone, then try again.";
+    case "NotReadableError":
+      return "Close other apps using your camera or microphone, then try again.";
+    default:
+      return "Couldn’t start your camera or microphone. Check your devices and try again.";
+  }
+}
+
 interface Props {
   socket: Socket | null;
 }
@@ -71,6 +88,11 @@ const VideoChat = ({ socket }: Props) => {
   };
   const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
+  const [mediaError, setMediaError] = useState<{
+    message: string;
+    partner: string;
+    isMaster: boolean;
+  } | null>(null);
   const [videoStatus, setVideoStatus] = useState<"ready" | "reconnecting" | "lost">("ready");
   useEffect(() => {
     if (videoStatus !== "reconnecting") return;
@@ -174,6 +196,7 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startSearch = () => {
+    setMediaError(null);
     resetSignals();
     peerConnection.current?.close();
     peerConnection.current = null;
@@ -240,6 +263,7 @@ const VideoChat = ({ socket }: Props) => {
   
 
   const handleNext = () => {
+    setMediaError(null);
     resetSignals();
     setVideoStatus("ready");
     mediaRequest.current++;
@@ -276,9 +300,11 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startRtcConnection = async (toId: string, isMaster: boolean) => {
+    setMediaError(null);
+    const request = ++mediaRequest.current;
+    let stream: MediaStream;
     try {
-      const request = ++mediaRequest.current;
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 1280 },
           height: { ideal: 720 },
@@ -286,6 +312,13 @@ const VideoChat = ({ socket }: Props) => {
         },
         audio: true,
       });
+    } catch (error) {
+      if (request === mediaRequest.current && receiverId.current === toId) {
+        setMediaError({ message: mediaErrorMessage(error), partner: toId, isMaster });
+      }
+      return;
+    }
+    try {
       // Permission can arrive after Next or after leaving the page.
       if (request !== mediaRequest.current) {
         stream.getTracks().forEach((track) => track.stop());
@@ -385,6 +418,21 @@ const VideoChat = ({ socket }: Props) => {
       <div className="relative flex flex-col gap-4 w-full md:w-2/3 p-4">
         {/* First Video Container */}
         <div className="relative bg-gray-600 h-[40vh] sm:h-[50vh] md:h-[60vh] lg:h-[80vh] rounded-lg shadow-lg overflow-hidden">
+          {mediaError && (
+            <div className="absolute inset-x-4 top-4 z-20 rounded-xl bg-black/90 p-4 text-center text-white">
+              <p role="alert">{mediaError.message}</p>
+              <button
+                className="mt-3 rounded-lg bg-blue-600 px-4 py-2 hover:bg-blue-700"
+                onClick={() => {
+                  if (receiverId.current === mediaError.partner) {
+                    void startRtcConnection(mediaError.partner, mediaError.isMaster);
+                  }
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          )}
           {/* Centered Spinner */}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center z-20">
