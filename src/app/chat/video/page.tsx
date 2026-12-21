@@ -26,49 +26,7 @@ function mediaErrorMessage(error: unknown) {
 interface Props {
   socket: Socket | null;
 }
-// const servers: RTCConfiguration = {
-//   iceServers: [
-//     {
-//       urls: ["stun:stun1.1.google.com:19302", "stun:stun2.1.google.com:19302"],
-//     },
-//   ],
-// };
-
-const servers: RTCConfiguration = {
-  iceServers: [
-    { urls: ["stun:bn-turn2.xirsys.com"] },
-    {
-      username:
-        "o8_s2lbVKiqxpNa5Ntw5kG_h7g9zYj-AbK49RHWtnH26b_exoUgSkD5MrvzAQkpMAAAAAGcrwiBzYXJhdGhz",
-      credential: "90886c3c-9c74-11ef-8e6e-0242ac140004",
-      urls: [
-        "turn:bn-turn2.xirsys.com:80?transport=udp",
-        "turn:bn-turn2.xirsys.com:3478?transport=udp",
-        "turn:bn-turn2.xirsys.com:80?transport=tcp",
-        "turn:bn-turn2.xirsys.com:3478?transport=tcp",
-        "turns:bn-turn2.xirsys.com:443?transport=tcp",
-        "turns:bn-turn2.xirsys.com:5349?transport=tcp",
-      ],
-    },
-  ],
-};
-
-// const servers: RTCConfiguration = {
-//   iceServers: [
-//     {
-//       urls: "stun:stun.l.google.com:19302",
-//     },
-//     {
-//       urls: [
-//         process.env.NEXT_PUBLIC_TURN_URL + "?transport=udp",
-//         process.env.NEXT_PUBLIC_TURN_URL + "?transport=tcp",
-//       ],
-//       username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-//       credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
-//     },
-//   ],
-// };
-//   iceServers: [{   urls: [ "stun:bn-turn2.xirsys.com" ]}, {   username: "o8_s2lbVKiqxpNa5Ntw5kG_h7g9zYj-AbK49RHWtnH26b_exoUgSkD5MrvzAQkpMAAAAAGcrwiBzYXJhdGhz",   credential: "90886c3c-9c74-11ef-8e6e-0242ac140004",   urls: [       "turn:bn-turn2.xirsys.com:80?transport=udp",       "turn:bn-turn2.xirsys.com:3478?transport=udp",       "turn:bn-turn2.xirsys.com:80?transport=tcp",       "turn:bn-turn2.xirsys.com:3478?transport=tcp",       "turns:bn-turn2.xirsys.com:443?transport=tcp",       "turns:bn-turn2.xirsys.com:5349?transport=tcp"   ]}]
+const stun: RTCIceServer = { urls: "stun:bn-turn2.xirsys.com" };
 
 const VideoChat = ({ socket }: Props) => {
   const [messages, setMessages] = useState<
@@ -80,6 +38,7 @@ const VideoChat = ({ socket }: Props) => {
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
   const mediaRequest = useRef(0);
+  const iceServers = useRef<RTCIceServer[]>([stun]);
   const pendingIce = useRef<RTCIceCandidateInit[]>([]);
   const pendingOffer = useRef<RTCSessionDescriptionInit | null>(null);
   const resetSignals = () => {
@@ -117,11 +76,13 @@ const VideoChat = ({ socket }: Props) => {
   const handleMatchFound = ({
     userId,
     isMaster,
+    relay,
   }: {
     userId: string;
     isMaster: boolean;
+    relay?: RTCIceServer;
   }) => {
-    console.log("match found");
+    iceServers.current = relay ? [stun, relay] : [stun];
     receiverId.current = userId;
     setVideoStatus("ready");
     setLoading(false);
@@ -330,7 +291,7 @@ const VideoChat = ({ socket }: Props) => {
         localVideoRef.current.srcObject = localStreamRef.current;
         localVideoRef.current.muted = true;
       }
-      peerConnection.current = new RTCPeerConnection(servers);
+      peerConnection.current = new RTCPeerConnection({ iceServers: iceServers.current });
 
       if (localStreamRef.current && peerConnection.current) {
         localStreamRef.current.getTracks().forEach((track) => {
