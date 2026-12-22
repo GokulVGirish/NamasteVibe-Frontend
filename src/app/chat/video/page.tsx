@@ -6,6 +6,7 @@ import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
 import { Toaster } from "sonner";
 import { useChat } from "@/socket/useChat";
+import ReportPartner from "@/components/ReportPartner";
 function mediaErrorMessage(error: unknown) {
   if (!navigator.mediaDevices?.getUserMedia) {
     return "Open this page over HTTPS in a browser that supports video calls.";
@@ -418,6 +419,11 @@ const VideoChat = ({ socket }: Props) => {
           )}
 
           {/* Next Button */}
+          {!loading && (
+            <div className="absolute bottom-16 right-4 z-30">
+              <ReportPartner socket={socket} partner={receiverId.current} />
+            </div>
+          )}
           {!loading && (
             <button onClick={() => handleNext(true)}
               className="absolute bottom-4 right-20 z-20 rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">

@@ -6,6 +6,7 @@ import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
 import { Toaster } from "sonner";
 import { useChat } from "@/socket/useChat";
+import ReportPartner from "@/components/ReportPartner";
 
 interface Props {
   socket: Socket | null;
@@ -99,10 +100,13 @@ const TextChat = ({ socket }: Props) => {
       <div className="w-full max-w-2xl mx-auto bg-gray-800 rounded-lg shadow-lg overflow-hidden flex flex-col h-[70vh] md:h-[80vh]">
         <div className="flex-1 overflow-y-auto p-4 bg-gray-700 rounded-lg shadow-inner flex flex-col gap-3 relative">
           {!isLoading && (
+            <div className="sticky top-0 z-10 flex flex-wrap justify-end gap-2">
+            <ReportPartner socket={socket} partner={receiverId.current} />
             <button onClick={() => handleNext(true)}
-              className="sticky top-0 z-10 self-end rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
+              className="rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
               Block for this session
             </button>
+            </div>
           )}
           {isLoading ? (
             <div className="absolute inset-0 flex items-center justify-center bg-gray-700 bg-opacity-80 z-10">
