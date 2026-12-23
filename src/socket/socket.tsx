@@ -8,6 +8,7 @@ const WithSocket = <P extends object>(
   function NewComponent(props: P) {
     const socket = useRef<Socket | null>(null);
     const [isSocketReady, setIsSocketReady] = useState(false);
+    const [accessError, setAccessError] = useState("");
 
     useEffect(() => {
       const socketInstance = io(process.env.NEXT_PUBLIC_SERVER_URL, {
@@ -16,6 +17,15 @@ const WithSocket = <P extends object>(
         secure: true,
       });
 
+      const suspended = () => setAccessError("This guest is temporarily suspended from chat.");
+      socketInstance.on("guest-suspended", suspended);
+      socketInstance.on("connect_error", (error) => {
+        if (error.message === "guest-suspended") suspended();
+        if (error.message === "moderation-unavailable") {
+          setAccessError("Chat is temporarily unavailable. Refresh to retry.");
+        }
+      });
+      socketInstance.on("connect", () => setAccessError(""));
       socket.current = socketInstance;
       setIsSocketReady(true); 
 
@@ -27,6 +37,9 @@ const WithSocket = <P extends object>(
       };
     }, []);
 
+    if (accessError) {
+      return <p role="alert" className="pt-40 px-6 text-center">{accessError}</p>;
+    }
     if (!isSocketReady) {
       return null; 
     }

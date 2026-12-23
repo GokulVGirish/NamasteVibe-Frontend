@@ -13,7 +13,7 @@ export default function ReportPartner({ socket, partner }: {
       onChange={(event) => {
         const reason = event.target.value;
         if (!partner || !socket?.connected) return toast.error("No active match");
-        if (!window.confirm("Send this reason and both session IDs for review? No chat or video is included. You can block separately.")) return;
+        if (!window.confirm("Send this reason, both session IDs and a private reference to the reported guest for moderation? No chat or video is included. You can block separately.")) return;
         socket.timeout(6000).emit("report", { to: partner, reason }, (error: Error | null, status: string) => {
           if (error) return toast.error("Could not confirm your report.");
           if (status === "saved") return toast.success("Report saved.");
