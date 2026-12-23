@@ -427,7 +427,7 @@ const VideoChat = ({ socket }: Props) => {
           {!loading && (
             <button onClick={() => handleNext(true)}
               className="absolute bottom-4 right-20 z-20 rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
-              Block for this session
+              Block guest
             </button>
           )}
           {!loading && (

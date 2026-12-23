@@ -104,7 +104,7 @@ const TextChat = ({ socket }: Props) => {
             <ReportPartner socket={socket} partner={receiverId.current} />
             <button onClick={() => handleNext(true)}
               className="rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
-              Block for this session
+              Block guest
             </button>
             </div>
           )}

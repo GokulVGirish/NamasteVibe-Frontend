@@ -49,8 +49,9 @@ export function useChat(socket: Socket | null, receiver: { current: string | nul
     }
     if (!socket?.connected) return toast.error("Disconnected. Block could not be confirmed.");
     socket.timeout(5000).emit("find_match", data, (err: Error | null, status: string) => {
+      if (!err && status === "session-only") return toast.info("Blocked for this session only.");
       if (err || status !== "blocked") return toast.error("Block could not be confirmed.");
-      toast.success("Blocked until either of you disconnects.");
+      toast.success("Guest blocked. Changing browsers or restarting the server can reset this block.", { duration: 5000 });
     });
   }, [socket, receiver]);
 
