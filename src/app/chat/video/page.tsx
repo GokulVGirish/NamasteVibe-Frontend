@@ -6,52 +6,28 @@ import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
 import { Toaster } from "sonner";
 import { useChat } from "@/socket/useChat";
+import ReportPartner from "@/components/ReportPartner";
+function mediaErrorMessage(error: unknown) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return "Open this page over HTTPS in a browser that supports video calls.";
+  }
+  switch (error instanceof Error ? error.name : "") {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Allow camera and microphone access in your browser and device settings.";
+    case "NotFoundError":
+      return "Connect a camera and microphone, then try again.";
+    case "NotReadableError":
+      return "Close other apps using your camera or microphone, then try again.";
+    default:
+      return "Couldn’t start your camera or microphone. Check your devices and try again.";
+  }
+}
+
 interface Props {
   socket: Socket | null;
 }
-// const servers: RTCConfiguration = {
-//   iceServers: [
-//     {
-//       urls: ["stun:stun1.1.google.com:19302", "stun:stun2.1.google.com:19302"],
-//     },
-//   ],
-// };
-
-const servers: RTCConfiguration = {
-  iceServers: [
-    { urls: ["stun:bn-turn2.xirsys.com"] },
-    {
-      username:
-        "o8_s2lbVKiqxpNa5Ntw5kG_h7g9zYj-AbK49RHWtnH26b_exoUgSkD5MrvzAQkpMAAAAAGcrwiBzYXJhdGhz",
-      credential: "90886c3c-9c74-11ef-8e6e-0242ac140004",
-      urls: [
-        "turn:bn-turn2.xirsys.com:80?transport=udp",
-        "turn:bn-turn2.xirsys.com:3478?transport=udp",
-        "turn:bn-turn2.xirsys.com:80?transport=tcp",
-        "turn:bn-turn2.xirsys.com:3478?transport=tcp",
-        "turns:bn-turn2.xirsys.com:443?transport=tcp",
-        "turns:bn-turn2.xirsys.com:5349?transport=tcp",
-      ],
-    },
-  ],
-};
-
-// const servers: RTCConfiguration = {
-//   iceServers: [
-//     {
-//       urls: "stun:stun.l.google.com:19302",
-//     },
-//     {
-//       urls: [
-//         process.env.NEXT_PUBLIC_TURN_URL + "?transport=udp",
-//         process.env.NEXT_PUBLIC_TURN_URL + "?transport=tcp",
-//       ],
-//       username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-//       credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
-//     },
-//   ],
-// };
-//   iceServers: [{   urls: [ "stun:bn-turn2.xirsys.com" ]}, {   username: "o8_s2lbVKiqxpNa5Ntw5kG_h7g9zYj-AbK49RHWtnH26b_exoUgSkD5MrvzAQkpMAAAAAGcrwiBzYXJhdGhz",   credential: "90886c3c-9c74-11ef-8e6e-0242ac140004",   urls: [       "turn:bn-turn2.xirsys.com:80?transport=udp",       "turn:bn-turn2.xirsys.com:3478?transport=udp",       "turn:bn-turn2.xirsys.com:80?transport=tcp",       "turn:bn-turn2.xirsys.com:3478?transport=tcp",       "turns:bn-turn2.xirsys.com:443?transport=tcp",       "turns:bn-turn2.xirsys.com:5349?transport=tcp"   ]}]
+const stun: RTCIceServer = { urls: "stun:bn-turn2.xirsys.com" };
 
 const VideoChat = ({ socket }: Props) => {
   const [messages, setMessages] = useState<
@@ -62,8 +38,27 @@ const VideoChat = ({ socket }: Props) => {
   const userId = useRef<string | null>(null);
   // const [receiverId, setReceiverId] = useState<string | null>(null);
   const receiverId = useRef<string | null>(null);
+  const mediaRequest = useRef(0);
+  const iceServers = useRef<RTCIceServer[]>([stun]);
+  const pendingIce = useRef<RTCIceCandidateInit[]>([]);
+  const pendingOffer = useRef<RTCSessionDescriptionInit | null>(null);
+  const resetSignals = () => {
+    pendingIce.current = [];
+    pendingOffer.current = null;
+  };
   const chat = useChat(socket, receiverId);
   const [loading, setLoading] = useState(true);
+  const [mediaError, setMediaError] = useState<{
+    message: string;
+    partner: string;
+    isMaster: boolean;
+  } | null>(null);
+  const [videoStatus, setVideoStatus] = useState<"ready" | "reconnecting" | "lost">("ready");
+  useEffect(() => {
+    if (videoStatus !== "reconnecting") return;
+    const timer = window.setTimeout(() => setVideoStatus("lost"), 15000);
+    return () => window.clearTimeout(timer);
+  }, [videoStatus]);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -82,12 +77,15 @@ const VideoChat = ({ socket }: Props) => {
   const handleMatchFound = ({
     userId,
     isMaster,
+    relay,
   }: {
     userId: string;
     isMaster: boolean;
+    relay?: RTCIceServer;
   }) => {
-    console.log("match found");
+    iceServers.current = relay ? [stun, relay] : [stun];
     receiverId.current = userId;
+    setVideoStatus("ready");
     setLoading(false);
     startRtcConnection(userId, isMaster);
   };
@@ -95,43 +93,58 @@ const VideoChat = ({ socket }: Props) => {
     receiverId.current = null;
     handleNext();
   };
+  const addCandidate = async (peer: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+    try {
+      await peer.addIceCandidate(candidate);
+    } catch (error) {
+      console.warn("Could not apply ICE candidate", error);
+    }
+  };
+  const applyDescription = async (peer: RTCPeerConnection, description: RTCSessionDescriptionInit) => {
+    const queue = pendingIce.current;
+    await peer.setRemoteDescription(description);
+    if (pendingIce.current !== queue || peerConnection.current !== peer) return;
+    await Promise.all(queue.splice(0).map((candidate) => addCandidate(peer, candidate)));
+  };
   const handleOffer = async (e: {
     offer: RTCSessionDescriptionInit;
     from: string;
   }) => {
-    console.log("offer vannu");
-
+    if (e.from !== receiverId.current) return;
+    const peer = peerConnection.current;
+    if (!peer) {
+      pendingOffer.current = e.offer;
+      return;
+    }
+    const request = mediaRequest.current;
     try {
-      const offer = new RTCSessionDescription(e.offer);
-      await peerConnection.current?.setRemoteDescription(offer);
-      const answer = await peerConnection.current?.createAnswer();
-      await peerConnection.current?.setLocalDescription(answer);
+      await applyDescription(peer, e.offer);
+      if (request !== mediaRequest.current) return;
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      if (request !== mediaRequest.current || receiverId.current !== e.from) return;
       socket?.emit("answer", { from: userId.current, to: e.from, answer });
     } catch (error) {
       console.log("offer listener error", error);
     }
   };
   const handleAnswer = async (e: { answer: RTCSessionDescriptionInit }) => {
-    console.log("answer vannu");
+    const peer = peerConnection.current;
+    if (!peer) return;
     try {
-      const answer = new RTCSessionDescription(e.answer);
-      await peerConnection.current?.setRemoteDescription(answer);
+      await applyDescription(peer, e.answer);
     } catch (error) {
       console.log("answer listener error", error);
     }
   };
-  const handleCandidate = async ({
-    candidate,
-  }: {
-    candidate: RTCIceCandidateInit;
-  }) => {
-    try {
-      await peerConnection.current?.addIceCandidate(
-        new RTCIceCandidate(candidate)
-      );
-    } catch (error) {
-      console.log("candidate listener error", error);
+  const handleCandidate = ({ candidate, from }: { candidate: RTCIceCandidateInit; from: string }) => {
+    if (from !== receiverId.current) return;
+    const peer = peerConnection.current;
+    if (!peer?.remoteDescription) {
+      if (pendingIce.current.length < 128) pendingIce.current.push(candidate);
+      return;
     }
+    void addCandidate(peer, candidate);
   };
   const handleMessages = (message: string) => {
     console.log("message", message);
@@ -145,6 +158,11 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startSearch = () => {
+    setMediaError(null);
+    resetSignals();
+    peerConnection.current?.close();
+    peerConnection.current = null;
+    setVideoStatus("ready");
     setLoading(true);
 
     receiverId.current = null;
@@ -165,6 +183,8 @@ const VideoChat = ({ socket }: Props) => {
 
     // Clean up socket events on component unmount
     return () => {
+      mediaRequest.current++;
+      resetSignals();
       peerConnection.current?.close();
       socket?.emit("assist-partner",receiverId.current)
       socket?.off("user_id", setUserId);
@@ -204,7 +224,11 @@ const VideoChat = ({ socket }: Props) => {
   };
   
 
-  const handleNext = () => {
+  const handleNext = (block = false) => {
+    setMediaError(null);
+    resetSignals();
+    setVideoStatus("ready");
+    mediaRequest.current++;
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setIsTyping(false);
     setMessages([]);
@@ -226,7 +250,7 @@ const VideoChat = ({ socket }: Props) => {
       peerConnection.current.close();
       peerConnection.current = null;
     }
-    socket?.emit("find_match", { mode: "video", receiverId: receiverId.current });
+    chat.next("video", block);
     receiverId.current = null;
   };
 
@@ -238,10 +262,11 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startRtcConnection = async (toId: string, isMaster: boolean) => {
+    setMediaError(null);
+    const request = ++mediaRequest.current;
+    let stream: MediaStream;
     try {
-      console.log("heyy bro");
-
-      localStreamRef.current = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 1280 },
           height: { ideal: 720 },
@@ -249,12 +274,25 @@ const VideoChat = ({ socket }: Props) => {
         },
         audio: true,
       });
+    } catch (error) {
+      if (request === mediaRequest.current && receiverId.current === toId) {
+        setMediaError({ message: mediaErrorMessage(error), partner: toId, isMaster });
+      }
+      return;
+    }
+    try {
+      // Permission can arrive after Next or after leaving the page.
+      if (request !== mediaRequest.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      localStreamRef.current = stream;
 
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
         localVideoRef.current.muted = true;
       }
-      peerConnection.current = new RTCPeerConnection(servers);
+      peerConnection.current = new RTCPeerConnection({ iceServers: iceServers.current });
 
       if (localStreamRef.current && peerConnection.current) {
         localStreamRef.current.getTracks().forEach((track) => {
@@ -287,20 +325,45 @@ const VideoChat = ({ socket }: Props) => {
           });
         }
       };
-      // peerConnection.current.oniceconnectionstatechange = () => {
-      //   console.log("ice state", peerConnection.current?.iceConnectionState);
-      //   if (peerConnection.current?.iceConnectionState === "disconnected") {
-      //     if (remoteVideoRef.current) {
-      //       remoteVideoRef.current.srcObject = null;
-      //     }
-      //     handleNext();
-      //   }
-      // };
+      // Both participants see connection changes. Only the caller restarts ICE.
+      const connection = peerConnection.current;
+      connection.addEventListener("iceconnectionstatechange", () => {
+        if (mediaRequest.current !== request || peerConnection.current !== connection) return;
+        const state = connection.iceConnectionState;
+        if (state === "disconnected" || state === "failed") {
+          setVideoStatus((current) => current === "lost" ? current : "reconnecting");
+        } else if (state === "connected" || state === "completed") {
+          setVideoStatus("ready");
+        }
+      });
+      if (!isMaster && pendingOffer.current) {
+        const offer = pendingOffer.current;
+        pendingOffer.current = null;
+        await handleOffer({ offer, from: toId });
+      }
       if (isMaster) {
-        const offer = await peerConnection.current.createOffer();
-        await peerConnection.current.setLocalDescription(offer);
+        const peer = peerConnection.current;
+        const isCurrent = () =>
+          peerConnection.current === peer && mediaRequest.current === request &&
+          receiverId.current === toId && socket?.connected;
+        const sendOffer = async (iceRestart: boolean) => {
+          const offer = await peer.createOffer({ iceRestart });
+          if (!isCurrent()) return;
+          await peer.setLocalDescription(offer);
+          if (isCurrent()) socket?.emit("offer", { from: userId.current, to: toId, offer });
+        };
 
-        socket?.emit("offer", { from: userId.current, to: toId, offer });
+        // Only the original caller retries, so both peers cannot offer at once.
+        let retried = false;
+        peer.oniceconnectionstatechange = () => {
+          if (peer.iceConnectionState !== "failed" || retried || !isCurrent()) return;
+          if (peer.signalingState !== "stable") return;
+          retried = true;
+          void sendOffer(true).catch((error) => {
+            if (isCurrent()) console.error("ICE restart failed", error);
+          });
+        };
+        await sendOffer(false);
       }
     } catch (error) {
       console.log(error);
@@ -317,6 +380,21 @@ const VideoChat = ({ socket }: Props) => {
       <div className="relative flex flex-col gap-4 w-full md:w-2/3 p-4">
         {/* First Video Container */}
         <div className="relative bg-gray-600 h-[40vh] sm:h-[50vh] md:h-[60vh] lg:h-[80vh] rounded-lg shadow-lg overflow-hidden">
+          {mediaError && (
+            <div className="absolute inset-x-4 top-4 z-20 rounded-xl bg-black/90 p-4 text-center text-white">
+              <p role="alert">{mediaError.message}</p>
+              <button
+                className="mt-3 rounded-lg bg-blue-600 px-4 py-2 hover:bg-blue-700"
+                onClick={() => {
+                  if (receiverId.current === mediaError.partner) {
+                    void startRtcConnection(mediaError.partner, mediaError.isMaster);
+                  }
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          )}
           {/* Centered Spinner */}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center z-20">
@@ -330,11 +408,31 @@ const VideoChat = ({ socket }: Props) => {
             playsInline
             ref={remoteVideoRef}
           ></video>
+          {!loading && videoStatus !== "ready" && (
+            <div role="status" className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center px-4">
+              <span className="rounded-xl bg-black/80 px-4 py-2 text-center text-sm text-white">
+                {videoStatus === "reconnecting"
+                  ? "Reconnecting video…"
+                  : "Video connection lost. Wait or choose Next."}
+              </span>
+            </div>
+          )}
 
           {/* Next Button */}
           {!loading && (
+            <div className="absolute bottom-16 right-4 z-30">
+              <ReportPartner socket={socket} partner={receiverId.current} />
+            </div>
+          )}
+          {!loading && (
+            <button onClick={() => handleNext(true)}
+              className="absolute bottom-4 right-20 z-20 rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
+              Block for this session
+            </button>
+          )}
+          {!loading && (
             <button
-              onClick={handleNext} // Replace with your navigation logic
+              onClick={() => handleNext()}
               className="absolute bottom-4 right-4 bg-blue-600 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-lg hover:bg-blue-700 transition-transform transform hover:scale-105"
             >
               <FaArrowRight size={18} />

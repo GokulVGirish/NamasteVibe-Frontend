@@ -6,6 +6,7 @@ import { Socket } from "socket.io-client";
 import Spinner from "@/components/spinner";
 import { Toaster } from "sonner";
 import { useChat } from "@/socket/useChat";
+import ReportPartner from "@/components/ReportPartner";
 
 interface Props {
   socket: Socket | null;
@@ -26,15 +27,16 @@ const TextChat = ({ socket }: Props) => {
     if (receiverId.current) receiverId.current = null;
     socket?.emit("find_match", { mode: "text" });
   },[socket])
-  const handleNext =useCallback( () => {
+  const { next } = chat;
+  const handleNext = useCallback((block = false) => {
     if (timeout.current) clearTimeout(timeout.current);
     setIsTyping(false);
     setMessages([]);
     setNewMessage("");
-    socket?.emit("find_match", { mode: "text", receiverId: receiverId.current });
+    next("text", block);
     setIsLoading(true);
     if (receiverId.current) receiverId.current = null;
-  },[socket])
+  }, [next]);
   useEffect(() => {
 
 
@@ -97,6 +99,15 @@ const TextChat = ({ socket }: Props) => {
       <Toaster duration={1500} position="top-right"/>
       <div className="w-full max-w-2xl mx-auto bg-gray-800 rounded-lg shadow-lg overflow-hidden flex flex-col h-[70vh] md:h-[80vh]">
         <div className="flex-1 overflow-y-auto p-4 bg-gray-700 rounded-lg shadow-inner flex flex-col gap-3 relative">
+          {!isLoading && (
+            <div className="sticky top-0 z-10 flex flex-wrap justify-end gap-2">
+            <ReportPartner socket={socket} partner={receiverId.current} />
+            <button onClick={() => handleNext(true)}
+              className="rounded-lg bg-red-800 px-3 py-2 text-sm text-white hover:bg-red-700">
+              Block for this session
+            </button>
+            </div>
+          )}
           {isLoading ? (
             <div className="absolute inset-0 flex items-center justify-center bg-gray-700 bg-opacity-80 z-10">
               <Spinner />
@@ -153,7 +164,7 @@ const TextChat = ({ socket }: Props) => {
             <button
             disabled={isLoading}
               className=" bg-black hover:bg-gray-800 font-bold text-white rounded-lg px-6 py-3 shadow-md  hover:shadow-lg transition-all duration-300 transform hover:scale-105 active:scale-95 flex items-center justify-center"
-              onClick={handleNext}
+              onClick={() => handleNext()}
             >
               Next
             </button>

@@ -12,6 +12,7 @@ const WithSocket = <P extends object>(
     useEffect(() => {
       const socketInstance = io(process.env.NEXT_PUBLIC_SERVER_URL, {
         reconnection: true,
+        withCredentials: true,
         secure: true,
       });
 

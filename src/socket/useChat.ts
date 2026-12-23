@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Socket } from "socket.io-client";
 import { toast } from "sonner";
 
@@ -41,5 +41,18 @@ export function useChat(socket: Socket | null, receiver: { current: string | nul
     });
   }
 
-  return { send, typing };
+  const next = useCallback((mode: "text" | "video", block = false) => {
+    const data = { mode, receiverId: receiver.current, block };
+    if (!block) {
+      socket?.emit("find_match", data);
+      return;
+    }
+    if (!socket?.connected) return toast.error("Disconnected. Block could not be confirmed.");
+    socket.timeout(5000).emit("find_match", data, (err: Error | null, status: string) => {
+      if (err || status !== "blocked") return toast.error("Block could not be confirmed.");
+      toast.success("Blocked until either of you disconnects.");
+    });
+  }, [socket, receiver]);
+
+  return { send, typing, next };
 }
