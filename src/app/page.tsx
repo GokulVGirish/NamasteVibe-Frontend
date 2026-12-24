@@ -33,29 +33,19 @@ export default function HomePage() {
           </span>
           <br className="hidden sm:block" />
           <span className="text-gray-400">
-            Dive into random, one-on-one conversations that are always{" "}
-            <em>fresh</em>, <em>fun</em>, and completely <em>anonymous</em>.
-            Experience the thrill of meeting new friends, effortlessly.
+            {" "}Meet someone new in a one-on-one text or video chat.
+            You can join as a guest without sharing your name.
           </span>
         </p>
 
-        {/* Links to Terms */}
-        <p className="text-center text-sm text-gray-400">
-          By joining, you agree to our
-          <a
-            href="#"
-            className="text-blue-400 underline ml-1 hover:text-blue-500"
+        <p className="text-center text-sm text-gray-300">
+          <strong>Adults only (18+).</strong> Before chatting, read our{" "}
+          <Link
+            href="/guidelines"
+            className="text-blue-300 underline underline-offset-4 hover:text-blue-200"
           >
-            Terms
-          </a>{" "}
-          and
-          <a
-            href="#"
-            className="text-blue-400 underline ml-1 hover:text-blue-500"
-          >
-            Guidelines
-          </a>
-          .
+            Community Guidelines
+          </Link>.
         </p>
 
         {/* Action Buttons */}
