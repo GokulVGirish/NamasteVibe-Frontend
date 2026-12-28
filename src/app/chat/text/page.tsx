@@ -52,7 +52,6 @@ const TextChat = ({ socket }: Props) => {
     });
 
     socket?.on("message", (message) => {
-      console.log("message", message);
       setMessages((prevState) => [
         ...prevState,
         { role: "received", message: message },
@@ -95,7 +94,7 @@ const TextChat = ({ socket }: Props) => {
   };
 
   return (
-    <div className="flex flex-col pt-36 min-h-screen p-4 bg-gradient-to-b from-gray-900 to-black">
+    <div className="flex flex-col pt-32 md:pt-40 min-h-screen p-4 bg-gradient-to-b from-gray-900 to-black">
       <Toaster duration={1500} position="top-right"/>
       <div className="w-full max-w-2xl mx-auto bg-gray-800 rounded-lg shadow-lg overflow-hidden flex flex-col h-[70vh] md:h-[80vh]">
         <div className="flex-1 overflow-y-auto p-4 bg-gray-700 rounded-lg shadow-inner flex flex-col gap-3 relative">
@@ -144,32 +143,42 @@ const TextChat = ({ socket }: Props) => {
           )}
         </div>
 
-        <div className="flex p-3 border-t border-gray-600 space-x-3 bg-gray-800">
+        <form
+          className="flex p-3 border-t border-gray-600 gap-2 bg-gray-800"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!isLoading && newMessage.trim()) sendMessage();
+          }}
+        >
           <input
-          disabled={isLoading}
+            disabled={isLoading}
+            aria-label="Message"
+            enterKeyHint="send"
             type="text"
             value={newMessage}
             maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
-            className="flex-1 border border-gray-600 rounded-lg p-3 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
+            className="min-w-0 flex-1 border border-gray-600 rounded-lg p-3 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
           />
           <button
-            onClick={sendMessage}
+            type="submit"
+            aria-label="Send message"
+            disabled={isLoading || !newMessage.trim()}
             className="bg-black text-white rounded-lg px-4 py-2 hover:bg-gray-800 transition duration-200 flex items-center justify-center"
           >
             <FaPaperPlane />
           </button>
           {!isLoading && (
             <button
-            disabled={isLoading}
+              type="button"
               className=" bg-black hover:bg-gray-800 font-bold text-white rounded-lg px-6 py-3 shadow-md  hover:shadow-lg transition-all duration-300 transform hover:scale-105 active:scale-95 flex items-center justify-center"
               onClick={() => handleNext()}
             >
               Next
             </button>
           )}
-        </div>
+        </form>
       </div>
     </div>
   );

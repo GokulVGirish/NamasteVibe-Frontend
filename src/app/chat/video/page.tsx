@@ -61,16 +61,24 @@ const VideoChat = ({ socket }: Props) => {
   }, [videoStatus]);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const preferences = useRef({ audio: true, video: true });
+  const [enabled, setEnabled] = useState(preferences.current);
+  const toggleMedia = (kind: "audio" | "video") => {
+    const next = { ...preferences.current, [kind]: !preferences.current[kind] };
+    preferences.current = next;
+    localStreamRef.current?.getTracks().forEach((track) => {
+      if (track.kind === kind) track.enabled = next[kind];
+    });
+    setEnabled(next);
+  };
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const [isTyping, setIsTyping] = useState(false);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  console.log("myuserif", userId, "receiverUserId", receiverId);
 
 
 
   const setUserId = (myId: string) => {
-    console.log("userId", userId);
     userId.current = myId;
     startSearch();
   };
@@ -147,7 +155,6 @@ const VideoChat = ({ socket }: Props) => {
     void addCandidate(peer, candidate);
   };
   const handleMessages = (message: string) => {
-    console.log("message", message);
     setMessages((prev) => [...prev, { role: "received", message: message }]);
   };
   const handleTypingEvent = () => {
@@ -158,6 +165,11 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   const startSearch = () => {
+    mediaRequest.current++;
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     setMediaError(null);
     resetSignals();
     peerConnection.current?.close();
@@ -286,6 +298,9 @@ const VideoChat = ({ socket }: Props) => {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      // Use the latest choices even if they changed during the permission prompt.
+      stream.getAudioTracks().forEach((track) => { track.enabled = preferences.current.audio; });
+      stream.getVideoTracks().forEach((track) => { track.enabled = preferences.current.video; });
       localStreamRef.current = stream;
 
       if (localVideoRef.current) {
@@ -311,8 +326,6 @@ const VideoChat = ({ socket }: Props) => {
       }
       peerConnection.current.ontrack = (e) => {
         if (remoteVideoRef.current) {
-          console.log("tracking");
-          console.log("stream", e.streams[0]);
           remoteVideoRef.current.srcObject = e.streams[0];
         }
       };
@@ -375,7 +388,7 @@ const VideoChat = ({ socket }: Props) => {
   };
 
   return (
-    <div className="flex flex-col md:flex-row pt-28 min-h-screen p-2 bg-gradient-to-b from-gray-900 to-black">
+    <div className="flex flex-col md:flex-row pt-32 md:pt-40 min-h-screen p-2 bg-gradient-to-b from-gray-900 to-black">
       <Toaster duration={1500} position="top-right" />
       <div className="relative flex flex-col gap-4 w-full md:w-2/3 p-4">
         {/* First Video Container */}
@@ -433,20 +446,32 @@ const VideoChat = ({ socket }: Props) => {
           {!loading && (
             <button
               onClick={() => handleNext()}
+              aria-label="Next partner"
               className="absolute bottom-4 right-4 bg-blue-600 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-lg hover:bg-blue-700 transition-transform transform hover:scale-105"
             >
               <FaArrowRight size={18} />
             </button>
           )}
+            <div hidden={loading || !!mediaError} className="absolute left-3 top-3 aspect-video w-1/3 max-w-56 overflow-hidden rounded-lg bg-black shadow-lg">
+              <video ref={localVideoRef} className="h-full w-full object-cover" muted autoPlay playsInline />
+              {!enabled.video && (
+                <span className="absolute inset-0 grid place-items-center bg-black text-xs text-white">Camera off</span>
+              )}
+            </div>
         </div>
-
-        <div className="absolute bg-black bg-opacity-70 left-6 md:left-10 top-2/3 md:top-[70%] h-[10vh] w-[15vh] sm:h-[10vh] md:h-[20vh] md:w-[30vh] rounded-lg shadow-lg overflow-hidden z-10">
-          <video
-            ref={localVideoRef}
-            className="w-full h-full rounded-lg object-cover"
-            autoPlay
-            playsInline
-          ></video>
+        <div role="group" aria-label="Your media" className="flex gap-3">
+          {(["audio", "video"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-label={kind === "audio" ? "Microphone" : "Camera"}
+              aria-pressed={enabled[kind]}
+              onClick={() => toggleMedia(kind)}
+              className={`min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold text-white ${enabled[kind] ? "bg-gray-700 hover:bg-gray-600" : "bg-red-800 hover:bg-red-700"}`}
+            >
+              {kind === "audio" ? "Mic" : "Camera"} {enabled[kind] ? "on" : "off"}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -482,24 +507,33 @@ const VideoChat = ({ socket }: Props) => {
         </div>
 
         {/* Message Input */}
-        <div className="flex mt-2 space-x-2">
+        <form
+          className="flex mt-2 gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!loading && newMessage.trim()) sendMessage();
+          }}
+        >
           <input
             disabled={loading}
+            aria-label="Message"
+            enterKeyHint="send"
             type="text"
             value={newMessage}
             maxLength={2000}
             onChange={handleTyping}
             placeholder="Type your message..."
-            className="flex-1 border border-gray-600 rounded-lg p-2 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
+            className="min-w-0 flex-1 border border-gray-600 rounded-lg p-2 bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
           />
           <button
-            onClick={sendMessage}
-            disabled={loading}
+            type="submit"
+            aria-label="Send message"
+            disabled={loading || !newMessage.trim()}
             className="bg-black text-white rounded-lg px-4 py-1 hover:bg-gray-800 transition duration-200"
           >
             <FaPaperPlane />
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );
