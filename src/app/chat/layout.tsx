@@ -34,6 +34,12 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
         >
           Read the Community Guidelines (opens in a new tab)
         </Link>
+        <p className="mt-3 text-sm leading-6 text-gray-300">
+          We use a guest cookie for up to 30 days.{" "}
+          <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline underline-offset-4">
+            Read the privacy notice (opens in a new tab)
+          </Link>
+        </p>
         <div className="my-6 space-y-3">
           <label className="flex cursor-pointer items-start gap-3 py-2">
             <input type="checkbox" required checked={adult}

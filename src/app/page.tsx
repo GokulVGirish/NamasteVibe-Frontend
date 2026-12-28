@@ -45,6 +45,9 @@ export default function HomePage() {
             className="text-blue-300 underline underline-offset-4 hover:text-blue-200"
           >
             Community Guidelines
+          </Link>{" "}and{" "}
+          <Link href="/privacy" className="text-blue-300 underline underline-offset-4 hover:text-blue-200">
+            Privacy Notice
           </Link>.
         </p>
 
